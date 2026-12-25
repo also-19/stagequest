@@ -212,6 +212,29 @@ html,body{height:100%;font-family:'Nunito',sans-serif;background:#1A0A3C;overflo
 
 /* DISTANCE PILL IN SHEET */
 .pill-dist{background:#F5F0FF;color:var(--p)}
+/* Vue itinéraire façon plan */
+body.dest .map-top,body.dest .stats,body.dest .guide,body.dest .map-ctrl{display:none!important}
+.sheet.open{padding:0 14px calc(14px + env(safe-area-inset-bottom,0px));max-height:62%;overflow-y:auto}
+.sheet .handle{width:44px;height:5px;margin:8px auto;touch-action:none}
+.sheet .co-hdr,.sheet #coPills,.sheet .act-btns,.sheet .nav-prog,.sheet .nav-step{display:none}
+.rt-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;font-size:18px;font-weight:900}
+.rt-ic{width:38px;height:38px;flex:none;border:0;border-radius:50%;background:#EEEAFB;font-size:16px;cursor:pointer}
+.sheet .nav-modes{background:#EEEAFB;border-radius:999px;padding:4px;margin:0 0 10px}
+.sheet .nav-modes .nm{flex:1;border:0;border-radius:999px;background:none;font-size:22px;padding:7px 0}
+.sheet .nav-modes .nm.on{background:#fff}
+.rt-pts{background:#F5F3FD;border-radius:18px;padding:4px 14px;margin-bottom:10px;font-weight:800;font-size:14px}
+.rt-pts div{padding:9px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rt-pts div+div{border-top:1px solid #E0D9F5}
+.sheet .nav-pan.show{display:flex;align-items:center;gap:10px;background:#F5F3FD;border-radius:18px;margin:0}
+.sheet .nav-top{flex:1;display:block;margin:0}
+.sheet .nav-top>div{text-align:left!important}
+.sheet .nav-time{display:inline;color:#1A0B3B;font-size:30px}
+.sheet .nav-unit{display:inline;color:#6B6390;margin-left:5px}
+.sheet .nav-dist{color:#6B6390}
+.rt-go{border:0;border-radius:18px;background:#22C55E;color:#fff;font:900 18px Nunito,sans-serif;padding:18px 22px;cursor:pointer}
+.rt-link{display:block;width:100%;border:0;background:none;color:var(--p);font-weight:800;padding:10px}
+.sheet.mini{overflow:hidden}
+.sheet.mini .nav-modes,.sheet.mini .rt-pts,.sheet.mini .rt-link{display:none}
 </style>
 </head>
 <body>
@@ -916,8 +939,8 @@ async function srcSirene(rome){
   try{ d=await fj(base+'&activite_principale='+encodeURIComponent(naf.join(','))); }
   catch(e){ d=await fj(base+'&activite_principale='+encodeURIComponent(naf[0])); }
   return (d.results||[]).map((c,i)=>{
-    const s=c.siege||{}, lat=parseFloat(s.latitude), lng=parseFloat(s.longitude);
-    if(isNaN(lat)||isNaN(lng)) return null;
+    const s=c.matching_etablissements?.[0]||c.siege||{}, lat=parseFloat(s.latitude), lng=parseFloat(s.longitude);
+    if(isNaN(lat)||isNaN(lng)||distKm(userLat,userLng,lat,lng)>30) return null;
     return {id:'sir'+(s.siret||i),name:c.nom_complet||c.nom_raison_sociale||'Entreprise',role:'Candidature spontanée · '+(sel.domain?.name||''),type:'spont',lat,lng,addr:s.libelle_commune||s.adresse||'',salary:'À négocier',duration:'À définir',url:c.siren?'https://annuaire-entreprises.data.gouv.fr/entreprise/'+c.siren:null,src:'Annuaire des Entreprises',siret:s.siret};
   }).filter(Boolean);
 }
@@ -1245,7 +1268,7 @@ function showRoute(r,fit){
   const feats=r.features||[{type:'Feature',properties:{kind:r.estimated?'walk':'road'},geometry:{type:'LineString',coordinates:r.coords}}];
   if(mapReady){
     mapObj.getSource('route').setData({type:'FeatureCollection',features:feats});
-    if(fit){const rb=new maplibregl.LngLatBounds(); r.coords.forEach(c=>rb.extend(c)); mapObj.fitBounds(rb,{padding:{top:90,bottom:330,left:50,right:50},maxZoom:16});}
+    if(fit){const rb=new maplibregl.LngLatBounds(); r.coords.forEach(c=>rb.extend(c)); mapObj.fitBounds(rb,{padding:{top:60,bottom:Math.min(document.getElementById('sheet').offsetHeight+20,mapObj.getContainer().clientHeight-160),left:40,right:40},maxZoom:16});}
   }
   navCum=[0];
   for(let i=1;i<r.coords.length;i++) navCum.push(navCum[i-1]+distKm(r.coords[i-1][1],r.coords[i-1][0],r.coords[i][1],r.coords[i][0])*1000);
@@ -1388,6 +1411,42 @@ window.addEventListener('DOMContentLoaded',()=>{
     setTimeout(()=>document.getElementById('splash').remove(),700);
   },2400);
 });
+</script>
+<script>
+(()=>{
+  const $=id=>document.getElementById(id), sh=$('sheet'), pan=$('navPan'), modes=sh.querySelector('.nav-modes');
+  const el=h=>{const t=document.createElement('template');t.innerHTML=h;return t.content.firstChild;};
+  const head=el('<div class="rt-head"><button class="rt-ic" aria-label="Partager">📤</button><span>Itinéraire</span><button class="rt-ic" aria-label="Fermer">✕</button></div>');
+  const pts=el('<div class="rt-pts"><div>🔵 Ma position</div><div></div></div>');
+  const go=el('<button class="rt-go">Aller</button>'), link=el('<button class="rt-link">🔗 Voir la fiche</button>');
+  sh.querySelector('.handle').after(head,modes,pts);
+  pan.append(go); pan.after(link);
+  const mini=v=>{sh.classList.toggle('mini',v);go.textContent=v?'Arrêter':'Aller';};
+  const open0=openSheet, close0=closeSheet;
+  openSheet=o=>{
+    open0(o); mini(false); document.body.classList.add('dest');
+    pts.lastChild.textContent='📍 '+o.name+(o.addr?' · '+o.addr:'');
+    link.hidden=!safeUrl(o.url); startNav();
+  };
+  closeSheet=()=>{close0();document.body.classList.remove('dest');};
+  head.firstChild.onclick=()=>{
+    const d={title:selOffer.name,url:safeUrl(selOffer.url)||location.href};
+    if(navigator.share) navigator.share(d).catch(()=>{}); else navigator.clipboard?.writeText(d.url).then(()=>toast('🔗 Lien copié'));
+  };
+  head.lastChild.onclick=()=>closeSheet();
+  link.onclick=openOffer;
+  go.onclick=()=>{
+    if(sh.classList.contains('mini')) return closeSheet();
+    mini(true); navFollow=true;
+    if(userLat) mapObj.easeTo({center:[userLng,userLat],zoom:16,duration:800});
+  };
+  const h=sh.querySelector('.handle'); let y0=null;
+  h.addEventListener('pointerdown',e=>{y0=e.clientY;h.setPointerCapture(e.pointerId);});
+  h.addEventListener('pointerup',e=>{
+    if(y0===null) return; const d=e.clientY-y0; y0=null;
+    mini(Math.abs(d)<8?!sh.classList.contains('mini'):d>0);
+  });
+})();
 </script>
 </body>
 </html>
